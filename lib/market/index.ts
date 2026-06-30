@@ -1,69 +1,44 @@
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import type { MarketProfile, RateRow, GetRatesOptions } from '@/types/market';
 
-export interface MarketProfile {
-  market_code: string;
-  config: {
-    display_name: string;
-    locale: string;
-    currency: { code: string; symbol: string; format: string };
-    units: 'metric' | 'imperial';
-    area_basis: string;
-    tax: { name: string; default_rate: number; applies_to: string };
-    rate_library_ref: string;
-    standards: Record<string, string | null>;
-    cultural_rules: Array<{
-      id: string;
-      label: string;
-      default_on: boolean;
-      constraints: string[];
-    }>;
-    construction_modes: string[];
-    brand_tiers: Record<string, string[]>;
-  };
-  version: number;
-  active: boolean;
-}
+export type { MarketProfile, RateRow, GetRatesOptions };
 
-export interface RateLibraryItem {
-  id: string;
-  market_code: string;
-  item_code: string;
-  item_label: string;
-  category: string;
-  unit: string;
-  rate_minor: number;
-  tier: 'economy' | 'premium' | 'luxury';
-  region: string;
-  notes: string | null;
-}
-
-export async function getMarketProfile(marketCode: string): Promise<MarketProfile> {
+export async function getMarketProfile(code: string): Promise<MarketProfile | null> {
   const supabase = createSupabaseServerClient();
   const { data, error } = await supabase
     .from('market_profiles')
     .select('*')
-    .eq('market_code', marketCode)
+    .eq('code', code.toUpperCase())
     .eq('active', true)
     .single();
 
-  if (error || !data) throw new Error(`Market profile not found: ${marketCode}`);
+  if (error) {
+    if (error.code === 'PGRST116') return null;
+    throw new Error(`getMarketProfile(${code}): ${error.message}`);
+  }
   return data as MarketProfile;
 }
 
 export async function getRates(
-  marketCode: string,
-  filters?: { tier?: 'economy' | 'premium' | 'luxury'; region?: string }
-): Promise<RateLibraryItem[]> {
+  code: string,
+  options: GetRatesOptions = {}
+): Promise<RateRow[]> {
   const supabase = createSupabaseServerClient();
+  const { tier, region, category } = options;
+
   let query = supabase
     .from('rate_libraries')
     .select('*')
-    .eq('market_code', marketCode);
+    .eq('market_code', code.toUpperCase())
+    .eq('active', true)
+    .order('category', { ascending: true })
+    .order('item_code', { ascending: true });
 
-  if (filters?.tier) query = query.eq('tier', filters.tier);
-  if (filters?.region) query = query.eq('region', filters.region);
+  if (category) query = query.eq('category', category);
+  if (tier) query = query.or(`tier.eq.${tier},tier.is.null`);
+  if (region) query = query.or(`region.eq.${region},region.is.null`);
 
   const { data, error } = await query;
-  if (error) throw new Error(`Failed to fetch rates: ${error.message}`);
-  return (data ?? []) as RateLibraryItem[];
+  if (error) throw new Error(`getRates(${code}): ${error.message}`);
+  return (data ?? []) as RateRow[];
 }

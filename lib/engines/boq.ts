@@ -1,7 +1,7 @@
 // BOQ Engine — claude-sonnet-4-6, temp 0.2
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import type { MarketProfile, RateLibraryItem } from '@/lib/market';
+import type { MarketProfile, RateRow as RateLibraryItem } from '@/lib/market';
 import type { ConceptOutput } from './concept';
 
 const client = new Anthropic();

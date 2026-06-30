@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import type { MarketProfile } from '@/types/market';
 
 export async function GET() {
   const user = await requireUser().catch(() => null);
@@ -11,19 +12,13 @@ export async function GET() {
   const supabase = createSupabaseServerClient();
   const { data, error } = await supabase
     .from('market_profiles')
-    .select('market_code, config')
+    .select('code, name, currency_code, currency_symbol, locale, measurement, tax_label, default_tax_rate, tiers, regions')
     .eq('active', true)
-    .order('market_code');
+    .order('code');
 
   if (error) {
     return NextResponse.json({ error: { code: 'server_error', message: error.message } }, { status: 500 });
   }
 
-  const markets = (data ?? []).map(m => ({
-    market_code: m.market_code,
-    display_name: (m.config as { display_name: string }).display_name,
-    currency: (m.config as { currency: { code: string; symbol: string } }).currency,
-  }));
-
-  return NextResponse.json({ markets });
+  return NextResponse.json({ markets: (data ?? []) as Partial<MarketProfile>[] });
 }
