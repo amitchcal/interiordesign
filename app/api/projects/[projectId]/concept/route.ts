@@ -75,21 +75,34 @@ export async function POST(_request: NextRequest, { params }: Params) {
     );
   }
 
-  // Persist concept
+  // Determine next version
+  const { data: latestConcept } = await supabase
+    .from('design_concepts')
+    .select('version')
+    .eq('project_id', projectId)
+    .order('version', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const nextVersion = (latestConcept?.version ?? 0) + 1;
+
+  // Persist concept (with audit columns)
   const { data: concept, error: insertErr } = await supabase
     .from('design_concepts')
-    .upsert(
-      { project_id: projectId, concept: result, version: 1 },
-      { onConflict: 'project_id,version' }
-    )
-    .select('id, created_at')
+    .insert({
+      project_id: projectId,
+      version: nextVersion,
+      concept: result,
+      raw_json: JSON.stringify(result),
+    })
+    .select('id, version, created_at')
     .single();
 
   if (insertErr) {
     return NextResponse.json({ error: { code: 'server_error', message: insertErr.message } }, { status: 500 });
   }
 
-  return NextResponse.json({ concept_id: concept.id, concept: result }, { status: 201 });
+  return NextResponse.json({ concept_id: concept.id, version: concept.version, concept: result }, { status: 201 });
 }
 
 export async function GET(_request: NextRequest, { params }: Params) {
@@ -115,9 +128,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const { data, error } = await supabase
     .from('design_concepts')
-    .select('id, concept_data, version, created_at')
+    .select('id, concept, version, created_at, input_tokens, output_tokens')
     .eq('project_id', projectId)
-    .order('created_at', { ascending: false })
+    .order('version', { ascending: false })
     .limit(1)
     .maybeSingle();
 

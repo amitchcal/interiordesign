@@ -67,7 +67,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
     );
   }
 
-  // Persist validation result on project
+  // Persist validation result on project intake
   await supabase
     .from('projects')
     .update({
@@ -78,6 +78,15 @@ export async function POST(_request: NextRequest, { params }: Params) {
       },
     })
     .eq('id', projectId);
+
+  // Also upsert project_validations so the concept route can gate on it
+  const issues = result.missing.map((f: string) => ({ field: f, message: 'Required field missing' }));
+  await supabase
+    .from('project_validations')
+    .upsert(
+      { project_id: projectId, ok: result.ok, issues, validated_at: new Date().toISOString() },
+      { onConflict: 'project_id' }
+    );
 
   return NextResponse.json({ validation: result });
 }
