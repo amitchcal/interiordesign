@@ -56,7 +56,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
   // Fetch designer DNA if available
   const { data: dnaProfile } = await supabase
     .from('designer_dna_profiles')
-    .select('dna_vector')
+    .select('dna')
     .eq('owner_id', user.id)
     .maybeSingle();
 
@@ -66,7 +66,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
       market_profile: marketProfile as MarketProfile,
       intake: intake,
       rooms: (rooms ?? []).map(r => ({ name: r.name, area: r.area, area_unit: r.area_unit })),
-      designer_dna: dnaProfile?.dna_vector ?? null,
+      designer_dna: dnaProfile?.dna ?? null,
     });
   } catch (err) {
     return NextResponse.json(
