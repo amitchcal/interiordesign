@@ -21,6 +21,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "docx": "^9.7.1",
+    "@react-pdf/renderer": "^4.3.0",
     "exceljs": "^4.4.0",
     "lucide-react": "^1.21.0",
     "mammoth": "^1.12.0",
