@@ -29,9 +29,9 @@ export async function requireUser() {
  */
 export async function ensureProfile(userId: string, fullName?: string | null) {
   const supabase = createSupabaseServerClient();
-  const { error } = await supabase.from('profiles').upsert(
-    { user_id: userId, full_name: fullName ?? null },
-    { onConflict: 'user_id', ignoreDuplicates: true }
+  const { error } = await supabase.from('users').upsert(
+    { id: userId, name: fullName ?? null },
+    { onConflict: 'id', ignoreDuplicates: true }
   );
-  if (error) throw new Error(`Failed to create profile: ${error.message}`);
+  if (error) throw new Error(`Failed to create user: ${error.message}`);
 }
