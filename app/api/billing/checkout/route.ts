@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
 import { getPaymentProvider } from '@/lib/providers/payment';
-import type { Plan } from '@/lib/providers/payment';
-
-const PLANS: Record<string, Record<string, Plan>> = {
+const PLAN_PRICES: Record<string, Record<string, { id: string; name: string; price_minor: number; currency: string }>> = {
   starter: {
     IN: { id: 'starter', name: 'Starter', price_minor: 199900, currency: 'INR' },
     US: { id: 'starter', name: 'Starter', price_minor: 2900, currency: 'USD' },
@@ -12,6 +10,10 @@ const PLANS: Record<string, Record<string, Plan>> = {
   pro: {
     IN: { id: 'pro', name: 'Pro', price_minor: 499900, currency: 'INR' },
     US: { id: 'pro', name: 'Pro', price_minor: 7900, currency: 'USD' },
+  },
+  agency: {
+    IN: { id: 'agency', name: 'Agency', price_minor: 1999900, currency: 'INR' },
+    US: { id: 'agency', name: 'Agency', price_minor: 19900, currency: 'USD' },
   },
 };
 
@@ -36,7 +38,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { plan_id, market } = parsed.data;
-  const marketPlans = PLANS[plan_id];
+  const marketPlans = PLAN_PRICES[plan_id];
   const plan = marketPlans?.[market] ?? marketPlans?.['US'];
 
   if (!plan) {

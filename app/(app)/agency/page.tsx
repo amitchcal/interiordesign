@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { Building2, FolderOpen, Plus } from "lucide-react";
-import type { MarketId, Project } from "@/types";
+import type { MarketId } from "@/types";
 
 export const metadata = { title: "Agency Hub — Interior Design" };
 export const dynamic = "force-dynamic";

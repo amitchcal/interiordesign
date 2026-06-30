@@ -13,7 +13,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const { id } = await params;
   const supabase = createSupabaseServerClient();
 
-  const [{ data: profile, error: e1 }, { data: assets, error: e2 }] = await Promise.all([
+  const [{ data: profile, error: e1 }, { data: assets }] = await Promise.all([
     supabase.from('designer_dna_profiles').select('*').eq('id', id).eq('user_id', user.id).single(),
     supabase
       .from('dna_training_assets')

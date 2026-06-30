@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
-import {
-  Document, Packer, Paragraph, TextRun, HeadingLevel,
-  AlignmentType, BorderStyle, Table, TableRow, TableCell, WidthType,
-} from 'docx';
-import type { ProposalOutput } from '@/lib/engines/proposal';
+import { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } from 'docx';
+import type { ProposalOutput } from '@/lib/engines/proposal-schema';
 
 type Params = { params: Promise<{ projectId: string }> };
 
@@ -31,7 +28,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const { data: proposalRow } = await supabase
     .from('proposals')
-    .select('copy')
+    .select('proposal')
     .eq('project_id', projectId)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -41,40 +38,52 @@ export async function GET(_request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: { code: 'not_found', message: 'No proposal found. Generate one first.' } }, { status: 404 });
   }
 
-  const p = proposalRow.copy as ProposalOutput;
+  const p = proposalRow.proposal as ProposalOutput;
 
   const children: Paragraph[] = [
     new Paragraph({
-      text: p.title,
+      text: project.name as string,
       heading: HeadingLevel.TITLE,
       alignment: AlignmentType.CENTER,
       spacing: { after: 400 },
     }),
-    new Paragraph({ text: p.intro, spacing: { after: 300 } }),
-    new Paragraph({ text: 'Rooms & Spaces', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
-    ...p.rooms.flatMap(room => [
-      new Paragraph({ text: room.name, heading: HeadingLevel.HEADING_2, spacing: { before: 200, after: 100 } }),
-      new Paragraph({ text: room.summary, spacing: { after: 100 } }),
-      ...room.highlights.map(h =>
-        new Paragraph({
-          children: [new TextRun({ text: `• ${h}` })],
-          spacing: { after: 60 },
-          indent: { left: 360 },
-        })
-      ),
-    ]),
-    new Paragraph({ text: 'Investment Summary', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
-    new Paragraph({ text: p.investment_summary, spacing: { after: 200 } }),
-    ...(p.value_engineering_note
-      ? [new Paragraph({
-          children: [new TextRun({ text: 'Value Engineering Note: ', bold: true }), new TextRun(p.value_engineering_note)],
-          spacing: { after: 200 },
-        })]
-      : []),
-    new Paragraph({ text: 'Next Steps', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
-    ...p.next_steps.map((step, i) =>
+    new Paragraph({
+      children: [new TextRun({ text: p.design_vision, italics: true })],
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 400 },
+    }),
+    new Paragraph({ text: 'Executive Summary', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
+    new Paragraph({ text: p.executive_summary, spacing: { after: 300 } }),
+    new Paragraph({ text: 'Scope of Work', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
+    ...p.scope_of_work.map((s) =>
       new Paragraph({
-        children: [new TextRun({ text: `${i + 1}. ${step}` })],
+        children: [
+          new TextRun({ text: s.included ? '✓  ' : '–  ', bold: true }),
+          new TextRun({ text: `${s.category}: `, bold: true }),
+          new TextRun({ text: s.description }),
+        ],
+        spacing: { after: 100 },
+        indent: { left: 360 },
+      })
+    ),
+    new Paragraph({ text: 'Project Timeline', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
+    ...p.timeline_milestones.map((m) =>
+      new Paragraph({
+        children: [
+          new TextRun({ text: `${m.phase} (${m.duration_weeks}w): `, bold: true }),
+          new TextRun({ text: m.description }),
+        ],
+        spacing: { after: 100 },
+        indent: { left: 360 },
+      })
+    ),
+    new Paragraph({ text: 'Payment Schedule', heading: HeadingLevel.HEADING_1, spacing: { before: 400, after: 200 } }),
+    ...p.payment_schedule.map((pay) =>
+      new Paragraph({
+        children: [
+          new TextRun({ text: `${pay.milestone} (${pay.percentage}%): `, bold: true }),
+          new TextRun({ text: `${p.boq_summary.currency_symbol}${pay.amount.toLocaleString('en-IN')}` }),
+        ],
         spacing: { after: 100 },
         indent: { left: 360 },
       })
@@ -89,11 +98,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     sections: [{ children }],
     styles: {
       paragraphStyles: [
-        {
-          id: 'Normal',
-          name: 'Normal',
-          run: { font: 'Calibri', size: 22 },
-        },
+        { id: 'Normal', name: 'Normal', run: { font: 'Calibri', size: 22 } },
       ],
     },
   });

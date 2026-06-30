@@ -4,12 +4,6 @@ import { requireUser } from '@/lib/auth'
 import { createSupabaseServerClient } from '@/lib/supabase-server'
 import type { BoqItem, BoqSummary, BoqOverall, ValueEngineeringOption } from '@/types/boq'
 
-// Convert paise integer → INR display string  e.g. 150050 → "₹1,500.50"
-function fmt(paise: number): string {
-  const inr = paise / 100
-  return '₹' + inr.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
 // Excel number value in INR (for formula cells / number formatting)
 function inr(paise: number): number {
   return paise / 100
@@ -146,7 +140,7 @@ export async function GET(req: NextRequest) {
   applyHeaderStyle(headerRow)
 
   // Group items by category, add category sub-header rows
-  const categories = [...new Set(boqItems.map((i) => i.category))]
+  const categories = Array.from(new Set(boqItems.map((i) => i.category)))
   let sno = 1
 
   for (const cat of categories) {

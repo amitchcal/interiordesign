@@ -16,7 +16,7 @@ const POLL_INTERVAL_MS = 4000
 const MAX_POLLS = 60   // 4 min max polling
 
 export function RenderBriefCard({ projectId, room, roomLabel, brief, existingJob }: Props) {
-  const [jobId,      setJobId]      = useState<string | null>(existingJob?.jobId ?? null)
+  const [jobId,      setJobId]      = useState<string | null>(existingJob?.jobId ?? null)  // eslint-disable-line @typescript-eslint/no-unused-vars
   const [status,     setStatus]     = useState<RenderStatus | null>(existingJob?.status ?? null)
   const [outputUrl,  setOutputUrl]  = useState<string | null>(existingJob?.output_url ?? null)
   const [error,      setError]      = useState<string | null>(null)

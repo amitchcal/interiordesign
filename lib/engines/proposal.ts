@@ -50,7 +50,7 @@ Generate a client-ready proposal for the following project. Return ONLY valid JS
 - Project name: ${intake.project_name ?? 'Interior Design Project'}
 - Market: ${market.label} (${market.currencyCode}, ${market.currencySymbol})
 - Property type: ${intake.property_type ?? 'Residential'}
-- Total area: ${intake.total_area ?? intake.total_area_sqft ?? 'N/A'} ${market.areaUnit}
+- Total area: ${intake.total_area ?? 'N/A'} ${market.areaUnit}
 - Budget tier: ${intake.budget_tier ?? 'mid'}
 - Design styles: ${Array.isArray(intake.design_style) ? intake.design_style.join(', ') : (intake.design_style ?? 'modern')}
 - Special requirements: ${intake.special_requirements ?? 'none'}

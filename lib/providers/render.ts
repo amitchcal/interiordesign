@@ -81,7 +81,7 @@ class GenerativeRenderProvider implements RenderProvider {
 class StubRenderProvider implements RenderProvider {
   readonly name = 'stub'
 
-  async dispatch(_brief: RenderBrief): Promise<DispatchResult> {
+  async dispatch(_brief: RenderBrief): Promise<DispatchResult> {  // eslint-disable-line @typescript-eslint/no-unused-vars
     // Return a deterministic fake job id so tests can verify round-trips
     const externalJobId = `stub-${Date.now()}`
     return { externalJobId }

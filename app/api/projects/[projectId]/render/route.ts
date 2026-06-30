@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { getRenderProvider } from '@/lib/providers/render';
-import type { RenderBrief } from '@/lib/providers/render';
+import type { RenderBrief } from '@/types/render';
 import type { ConceptOutput } from '@/lib/engines/concept';
 
 type Params = { params: Promise<{ projectId: string }> };
@@ -52,10 +52,13 @@ export async function POST(_request: NextRequest, { params }: Params) {
   for (const room of concept.rooms) {
     const brief: RenderBrief = {
       room: room.name,
-      camera_angles: room.render_brief.camera_angles,
-      lighting: room.render_brief.lighting,
-      key_materials: room.render_brief.key_materials,
-      palette: room.render_brief.palette,
+      room_label: room.name,
+      style_preference: room.style_direction,
+      space_type: room.name,
+      total_area_sqft: 0,
+      location_city: '',
+      boq_highlights: room.render_brief.key_materials,
+      extra_instructions: room.render_brief.lighting,
     };
 
     try {
@@ -65,12 +68,13 @@ export async function POST(_request: NextRequest, { params }: Params) {
       await supabase.from('render_jobs').insert({
         project_id: projectId,
         room: room.name,
-        provider: process.env.RENDER_PROVIDER ?? 'generative',
-        status: job.status,
-        input: { ...brief, provider_job_id: job.job_id },
+        provider: process.env.RENDER_PROVIDER ?? 'stub',
+        brief,
+        external_job_id: job.externalJobId,
+        status: 'dispatched',
       });
 
-      jobs.push({ room: room.name, job_id: job.job_id, status: job.status });
+      jobs.push({ room: room.name, job_id: job.externalJobId, status: 'dispatched' });
     } catch (err) {
       errors.push({ room: room.name, error: err instanceof Error ? err.message : 'dispatch failed' });
     }
@@ -109,7 +113,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const { data: renderJobs, error } = await supabase
     .from('render_jobs')
-    .select('id, room, input, status, output_url, created_at')
+    .select('id, room, brief, external_job_id, status, output_url, created_at')
     .eq('project_id', projectId)
     .order('created_at');
 
@@ -123,8 +127,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     (renderJobs ?? []).map(async rj => {
       if (rj.status === 'done' || rj.status === 'failed') return rj;
       try {
-        const providerJobId = (rj.input as Record<string, unknown>)?.provider_job_id as string;
-        const polled = await provider.poll(providerJobId);
+        const polled = await provider.poll(rj.external_job_id as string);
         if (polled.status !== rj.status) {
           await supabase
             .from('render_jobs')

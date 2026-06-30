@@ -96,7 +96,7 @@ export async function buildProposalPDF(
       <Page size="A4" style={styles.page}>
         <View style={styles.content}>
           <View style={styles.pullQuote}>
-            <Text style={styles.pullQuoteText}>"{proposal.design_vision}"</Text>
+            <Text style={styles.pullQuoteText}>&ldquo;{proposal.design_vision}&rdquo;</Text>
           </View>
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Executive Summary</Text>
