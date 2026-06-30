@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { createClient } from '@/lib/supabase/server';
 import type { MarketProfile } from '@/types/market';
 
 export async function GET() {
@@ -9,7 +9,7 @@ export async function GET() {
     return NextResponse.json({ error: { code: 'unauthorized', message: 'Please sign in to continue.' } }, { status: 401 });
   }
 
-  const supabase = createSupabaseServerClient();
+  const supabase = createClient();
   const { data, error } = await supabase
     .from('market_profiles')
     .select('code, name, currency_code, currency_symbol, locale, measurement, tax_label, default_tax_rate, tiers, regions')

@@ -1,10 +1,10 @@
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { createClient } from '@/lib/supabase/server';
 import type { MarketProfile, RateRow, GetRatesOptions } from '@/types/market';
 
 export type { MarketProfile, RateRow, GetRatesOptions };
 
 export async function getMarketProfile(code: string): Promise<MarketProfile | null> {
-  const supabase = createSupabaseServerClient();
+  const supabase = createClient();
   const { data, error } = await supabase
     .from('market_profiles')
     .select('*')
@@ -23,7 +23,7 @@ export async function getRates(
   code: string,
   options: GetRatesOptions = {}
 ): Promise<RateRow[]> {
-  const supabase = createSupabaseServerClient();
+  const supabase = createClient();
   const { tier, region, category } = options;
 
   let query = supabase
