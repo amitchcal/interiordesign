@@ -47,7 +47,8 @@ const SYSTEM_PROMPT = [loadPrompt('master.md'), loadPrompt('concept-engine.md')]
 export async function runConceptEngine(input: {
   market_profile: MarketProfile;
   intake: Record<string, unknown>;
-  designer_dna?: Record<string, unknown>;
+  rooms?: Array<{ name: string; area: number | null; area_unit: string }>;
+  designer_dna?: Record<string, unknown> | null;
 }): Promise<ConceptOutput> {
   const message = await client.messages.create({
     model: 'claude-sonnet-4-6',
