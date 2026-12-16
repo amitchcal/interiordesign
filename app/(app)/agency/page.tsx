@@ -3,6 +3,10 @@ import { redirect } from "next/navigation";
 import { getMarket } from "@/lib/market-profiles";
 import { MemberList } from "@/components/agency/MemberList";
 import { InviteMemberForm } from "@/components/agency/InviteMemberForm";
+import { CreateOrgForm } from "@/components/agency/CreateOrgForm";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { listOrgMembers, seatsRemaining } from "@/lib/agency/members";
+import { checkProjectQuota } from "@/lib/billing/quota";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -25,50 +29,60 @@ export default async function AgencyHubPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // Fetch orgs the user belongs to
-  const { data: memberRows } = await supabase
-    .from("org_members")
-    .select(`
-      role, accepted_at,
-      organisations(id, name, plan, owner_id)
-    `)
-    .eq("user_id", user.id);
+  // RLS returns organisations the caller owns or is a member of.
+  const { data: orgRows } = await supabase
+    .from("organizations")
+    .select("id, name, plan, owner_id, created_at")
+    .order("created_at", { ascending: true });
 
-  const orgs = (memberRows ?? []).map((m) => ({
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ...(m.organisations as any),
-    myRole: m.role as string,
-  }));
-
-  if (orgs.length === 0) {
+  if (!orgRows || orgRows.length === 0) {
+    const quota = await checkProjectQuota(supabaseAdmin, user.id, null).catch(() => null);
+    const onAgency = quota?.plan === "agency";
     return (
       <div className="min-h-screen bg-slate-50">
         <div className="max-w-2xl mx-auto px-4 py-16 text-center">
           <Building2 className="h-12 w-12 text-slate-300 mx-auto mb-4" />
           <h1 className="text-xl font-semibold text-slate-800 mb-2">No organisation yet</h1>
-          <p className="text-slate-500 text-sm mb-6">
-            Create an organisation to collaborate with your team. Requires the Agency plan.
-          </p>
-          <Link href="/billing">
-            <Button variant="amber">Upgrade to Agency</Button>
-          </Link>
+          {onAgency ? (
+            <>
+              <p className="text-slate-500 text-sm mb-6">Create your studio&apos;s organisation to invite your team.</p>
+              <CreateOrgForm />
+            </>
+          ) : (
+            <>
+              <p className="text-slate-500 text-sm mb-6">
+                Create an organisation to collaborate with your team. Requires the Agency plan.
+              </p>
+              <Link href="/billing">
+                <Button variant="amber">Upgrade to Agency</Button>
+              </Link>
+            </>
+          )}
         </div>
       </div>
     );
   }
 
-  // For now, show the first org (in practice you'd have an org switcher)
-  const org = orgs[0];
-  const isOwner = org.myRole === "owner";
-  const canEdit = org.myRole === "owner" || org.myRole === "editor";
+  // For now, show the first org (an org switcher can come later).
+  const org = orgRows[0] as { id: string; name: string; plan: string; owner_id: string };
+  const isOwner = org.owner_id === user.id;
+  let myRole: string = "owner";
+  if (!isOwner) {
+    const { data: membership } = await supabase
+      .from("org_members")
+      .select("role")
+      .eq("org_id", org.id)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    myRole = (membership?.role as string | undefined) ?? "viewer";
+  }
+  const canEdit = isOwner || myRole === "designer";
 
-  // Fetch all members
-  const { data: members } = await supabase
-    .from("org_members")
-    .select("id, role, accepted_at, users(id, name, email)")
-    .eq("org_id", org.id);
+  // Access to this org was established via RLS above; member details need auth.users (service role).
+  const members = await listOrgMembers(supabaseAdmin, org.id).catch(() => []);
+  const seatsLeft = seatsRemaining(org.plan, members.filter((m) => m.role !== "owner").length);
 
-  // Fetch all org projects (RLS returns only what caller can see)
+  // Org projects (RLS returns only what the caller can see)
   const { data: projects } = await supabase
     .from("projects")
     .select("id, name, market_profile_id, status, intake, created_at, user_id")
@@ -85,7 +99,7 @@ export default async function AgencyHubPage() {
             <Building2 className="h-6 w-6 text-indigo-600" />
             <div>
               <h1 className="text-2xl font-semibold text-slate-900">{org.name}</h1>
-              <p className="text-sm text-slate-500 capitalize">{org.plan} plan · {org.myRole}</p>
+              <p className="text-sm text-slate-500 capitalize">{org.plan} plan · {myRole}</p>
             </div>
           </div>
           {canEdit && (
@@ -164,15 +178,19 @@ export default async function AgencyHubPage() {
                 )}
               </CardHeader>
               <CardContent className="space-y-4">
-                <MemberList
-                  members={(members ?? []) as unknown as Parameters<typeof MemberList>[0]["members"]}
-                  isOwner={isOwner}
-                />
-                {isOwner && org.plan === "agency" && (
+                <MemberList orgId={org.id} members={members} isOwner={isOwner} />
+                {isOwner && org.plan === "agency" && seatsLeft > 0 && (
                   <div className="pt-3 border-t border-slate-100">
-                    <p className="text-xs font-medium text-slate-700 mb-3">Invite member</p>
+                    <p className="text-xs font-medium text-slate-700 mb-3">
+                      Invite member <span className="font-normal text-slate-400">({seatsLeft} seats left)</span>
+                    </p>
                     <InviteMemberForm orgId={org.id} />
                   </div>
+                )}
+                {isOwner && org.plan === "agency" && seatsLeft === 0 && (
+                  <p className="pt-3 border-t border-slate-100 text-xs text-slate-500">
+                    All member seats are in use. Remove a member to invite someone new.
+                  </p>
                 )}
                 {isOwner && org.plan !== "agency" && (
                   <div className="pt-3 border-t border-slate-100">
@@ -193,7 +211,7 @@ export default async function AgencyHubPage() {
                 <p className="text-xs font-medium text-slate-700 mb-2">Role permissions</p>
                 {[
                   { role: "Owner", perms: "Full access, manage members, billing" },
-                  { role: "Editor", perms: "Create & edit projects, generate concepts" },
+                  { role: "Designer", perms: "Create & edit projects, generate concepts" },
                   { role: "Viewer", perms: "Read-only — cannot create or edit" },
                 ].map((r) => (
                   <div key={r.role} className="flex gap-2">

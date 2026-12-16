@@ -44,7 +44,7 @@ const EMPTY_INTAKE = (marketId: MarketId): IntakeData => ({
 
 // ── component ─────────────────────────────────────────────────────────────────
 
-export default function IntakeForm() {
+export default function IntakeForm({ orgId }: { orgId?: string | null } = {}) {
   const router = useRouter();
 
   const [marketId, setMarketId] = useState<MarketId>("IN");
@@ -122,17 +122,18 @@ export default function IntakeForm() {
           name: projectName.trim(),
           market_profile_id: marketId,
           intake: { ...intake, project_name: projectName.trim() },
+          org_id: orgId ?? null,
         }),
       });
 
       const json = await res.json();
 
       if (res.status === 402) {
-        setApiError(json.detail ?? "Project quota reached. Please upgrade to Pro.");
+        setApiError(json.error?.message ?? "Project quota reached. Please upgrade your plan.");
         return;
       }
       if (!res.ok) {
-        setApiError(json.error ?? "Something went wrong. Please try again.");
+        setApiError(json.error?.message ?? "Something went wrong. Please try again.");
         return;
       }
 

@@ -27,8 +27,11 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
+  // Payment webhooks carry no session; the route verifies the gateway signature instead.
+  const isPublicApi = pathname.startsWith('/api/auth/') || pathname === '/api/billing/webhook';
+
   // API routes: return 401 JSON instead of redirect
-  if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) {
+  if (pathname.startsWith('/api/') && !isPublicApi) {
     if (!user) {
       return NextResponse.json(
         { error: { code: 'unauthorized', message: 'Please sign in to continue.' } },
@@ -41,7 +44,7 @@ export async function middleware(request: NextRequest) {
   // Protected app routes: redirect to login
   if (pathname.startsWith('/(app)') || pathname.startsWith('/dashboard') ||
       pathname.startsWith('/projects') || pathname.startsWith('/dna') ||
-      pathname.startsWith('/billing')) {
+      pathname.startsWith('/billing') || pathname.startsWith('/agency')) {
     if (!user) {
       const loginUrl = request.nextUrl.clone();
       loginUrl.pathname = '/login';

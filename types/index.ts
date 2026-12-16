@@ -64,6 +64,8 @@ export interface CreateProjectRequest {
   name: string;
   market_profile_id: MarketId;
   intake: IntakeData;
+  /** Optional organisation (agency hub) the project belongs to. */
+  org_id?: string | null;
 }
 
 export interface ProjectsQuota {

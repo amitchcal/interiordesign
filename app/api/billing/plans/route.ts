@@ -1,30 +1,26 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
+import { PLAN_DEFINITIONS, getPlanPrice, type PlanId } from '@/lib/billing/plans';
 
-const PLANS = [
-  {
-    id: 'starter',
-    name: 'Starter',
-    price_minor: { IN: 199900, US: 2900 }, // ₹1999 / $29
-    currency: { IN: 'INR', US: 'USD' },
-    quota_projects: 10,
-    features: ['10 projects/month', 'Concept + BOQ + Proposal', 'DOCX + XLSX export'],
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price_minor: { IN: 499900, US: 7900 },
-    currency: { IN: 'INR', US: 'USD' },
-    quota_projects: -1, // unlimited
-    features: ['Unlimited projects', 'All Starter features', 'Designer DNA', 'Renders', 'Agency hub (up to 5 members)'],
-  },
-];
-
-export async function GET() {
+// GET /api/billing/plans?market=IN — plans with the price for the market.
+export async function GET(request: NextRequest) {
   const user = await requireUser().catch(() => null);
   if (!user) {
     return NextResponse.json({ error: { code: 'unauthorized', message: 'Please sign in to continue.' } }, { status: 401 });
   }
 
-  return NextResponse.json({ plans: PLANS });
+  const market = (request.nextUrl.searchParams.get('market') ?? 'IN').toUpperCase().slice(0, 2);
+  const plans = (Object.keys(PLAN_DEFINITIONS) as PlanId[]).map((id) => {
+    const p = PLAN_DEFINITIONS[id];
+    return {
+      id,
+      name: p.name,
+      ...getPlanPrice(id, market),
+      quota_projects: p.quota_projects,
+      member_seats: p.member_seats,
+      features: p.features,
+    };
+  });
+
+  return NextResponse.json({ market, plans });
 }

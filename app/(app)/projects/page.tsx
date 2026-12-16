@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { getMarket } from "@/lib/market-profiles";
-import { FREE_PROJECT_LIMIT } from "@/lib/market-profiles";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import { checkProjectQuota } from "@/lib/billing/quota";
+import { UNLIMITED } from "@/lib/billing/plans";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -29,18 +31,17 @@ export default async function ProjectsPage() {
     );
   }
 
-  const [{ data: projects }, { data: userRow }] = await Promise.all([
+  const [{ data: projects }, quota] = await Promise.all([
     supabase
       .from("projects")
       .select("*")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false }),
-    supabase.from("users").select("plan").eq("id", user.id).single(),
+    checkProjectQuota(supabaseAdmin, user.id, null).catch(() => null),
   ]);
 
-  const plan = userRow?.plan ?? "free";
-  const activeCount = (projects ?? []).filter((p: Project) => p.status !== "archived").length;
-  const atQuota = plan === "free" && activeCount >= FREE_PROJECT_LIMIT;
+  const atQuota = quota ? !quota.allowed : false;
+  const showUsage = quota !== null && quota.limit !== UNLIMITED;
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -50,16 +51,16 @@ export default async function ProjectsPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-semibold text-slate-900">Projects</h1>
-            {plan === "free" && (
+            {showUsage && quota && (
               <p className="text-sm text-slate-500 mt-0.5">
-                {activeCount} / {FREE_PROJECT_LIMIT} active projects used
+                {quota.used} / {quota.limit} {quota.basis === "active" ? "active projects" : "projects this period"} used
                 {atQuota && (
                   <span className="ml-2 text-amber-600 font-medium">· Upgrade to create more</span>
                 )}
               </p>
             )}
           </div>
-          <Link href={atQuota ? "/pricing" : "/projects/new"}>
+          <Link href={atQuota ? "/billing" : "/projects/new"}>
             <Button variant={atQuota ? "outline" : "amber"} className="gap-2">
               <Plus className="h-4 w-4" />
               {atQuota ? "Upgrade to add more" : "New project"}
@@ -68,11 +69,12 @@ export default async function ProjectsPage() {
         </div>
 
         {/* Quota warning banner */}
-        {atQuota && (
+        {atQuota && quota && (
           <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 mb-6 text-sm text-amber-800">
-            You&apos;ve reached the free plan limit of {FREE_PROJECT_LIMIT} active projects.{" "}
-            <Link href="/pricing" className="font-semibold underline">Upgrade to Pro</Link>
-            {" "}for unlimited projects.
+            You&apos;ve reached your plan limit of {quota.limit}{" "}
+            {quota.basis === "active" ? "active projects" : "projects this billing period"}.{" "}
+            <Link href="/billing" className="font-semibold underline">Upgrade</Link>
+            {" "}to create more.
           </div>
         )}
 

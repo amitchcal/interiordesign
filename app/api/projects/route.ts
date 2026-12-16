@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/auth';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
-import { FREE_PROJECT_LIMIT, MARKET_PROFILES } from '@/lib/market-profiles';
+import { supabaseAdmin } from '@/lib/supabase-admin';
+import { MARKET_PROFILES } from '@/lib/market-profiles';
+import { checkProjectQuota, quotaExceededMessage } from '@/lib/billing/quota';
 import type { CreateProjectRequest } from '@/types';
 
 export async function GET() {
@@ -30,38 +32,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: { code: 'unauthorized', message: 'Please sign in to continue.' } }, { status: 401 });
   }
 
-  const supabase = createSupabaseServerClient();
-
-  // quota check
-  const { data: userRow } = await supabase
-    .from('users')
-    .select('plan')
-    .eq('id', user.id)
-    .single();
-
-  const plan = (userRow as { plan?: string } | null)?.plan ?? 'free';
-
-  if (plan === 'free') {
-    const { count } = await supabase
-      .from('projects')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .neq('status', 'archived');
-
-    if ((count ?? 0) >= FREE_PROJECT_LIMIT) {
-      return NextResponse.json(
-        {
-          error: {
-            code: 'quota_exceeded',
-            message: `Free plan is limited to ${FREE_PROJECT_LIMIT} active projects. Upgrade to Pro to create unlimited projects.`,
-          },
-          quota: { used: count, limit: FREE_PROJECT_LIMIT, plan },
-        },
-        { status: 402 }
-      );
-    }
-  }
-
   let body: CreateProjectRequest;
   try {
     body = await req.json();
@@ -84,10 +54,55 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const supabase = createSupabaseServerClient();
+
+  // Org projects: caller must be the org owner or a designer member; the org owner's plan pays.
+  const orgId = typeof body.org_id === 'string' && body.org_id ? body.org_id : null;
+  let billingOwnerId = user.id;
+  if (orgId) {
+    const { data: org } = await supabase.from('organizations').select('id, owner_id').eq('id', orgId).maybeSingle();
+    if (!org) {
+      return NextResponse.json({ error: { code: 'not_found', message: 'Organisation not found.' } }, { status: 404 });
+    }
+    if (org.owner_id !== user.id) {
+      const { data: membership } = await supabase
+        .from('org_members')
+        .select('role')
+        .eq('org_id', orgId)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      if (!membership || membership.role === 'viewer') {
+        return NextResponse.json(
+          { error: { code: 'forbidden', message: 'Viewers cannot create projects in this organisation.' } },
+          { status: 403 }
+        );
+      }
+    }
+    billingOwnerId = org.owner_id as string;
+  }
+
+  // Quota check, driven by the billing owner's active subscription.
+  let quota;
+  try {
+    quota = await checkProjectQuota(supabaseAdmin, billingOwnerId, orgId);
+  } catch {
+    return NextResponse.json({ error: { code: 'server_error', message: 'Could not check your plan quota.' } }, { status: 500 });
+  }
+  if (!quota.allowed) {
+    return NextResponse.json(
+      {
+        error: { code: 'quota_exceeded', message: quotaExceededMessage(quota) },
+        quota: { used: quota.used, limit: quota.limit, plan: quota.plan },
+      },
+      { status: 402 }
+    );
+  }
+
   const { data: project, error: insertError } = await supabase
     .from('projects')
     .insert({
       user_id: user.id,
+      org_id: orgId,
       name: name.trim(),
       market_profile_id,
       intake: intake ?? null,
