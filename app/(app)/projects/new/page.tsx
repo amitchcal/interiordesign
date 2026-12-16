@@ -4,7 +4,7 @@ import Link from "next/link";
 
 export const metadata = { title: "New Project — Interior Design" };
 
-export default function NewProjectPage() {
+export default function NewProjectPage({ searchParams }: { searchParams: { org?: string } }) {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="max-w-2xl mx-auto px-4 py-8">
@@ -23,7 +23,7 @@ export default function NewProjectPage() {
           </p>
         </div>
 
-        <IntakeForm />
+        <IntakeForm orgId={searchParams.org ?? null} />
       </div>
     </div>
   );

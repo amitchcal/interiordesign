@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 
 export function InviteMemberForm({ orgId }: { orgId: string }) {
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"editor" | "viewer">("editor");
+  const [role, setRole] = useState<"designer" | "viewer">("designer");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -29,7 +29,7 @@ export function InviteMemberForm({ orgId }: { orgId: string }) {
     });
     const json = await res.json();
     if (!res.ok) {
-      setError(json.error ?? "Failed to invite member.");
+      setError(json.error?.message ?? "Failed to invite member.");
     } else {
       setSuccess(true);
       setEmail("");
@@ -56,9 +56,9 @@ export function InviteMemberForm({ orgId }: { orgId: string }) {
         <Select
           id="invite_role"
           value={role}
-          onChange={(e) => setRole(e.target.value as "editor" | "viewer")}
+          onChange={(e) => setRole(e.target.value as "designer" | "viewer")}
         >
-          <option value="editor">Editor</option>
+          <option value="designer">Designer</option>
           <option value="viewer">Viewer</option>
         </Select>
       </div>

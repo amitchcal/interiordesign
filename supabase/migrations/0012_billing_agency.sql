@@ -1,72 +1,68 @@
--- 0012_billing_agency.sql — organisations, org_members, enhanced subscriptions
+-- 0012_billing_agency.sql — billing + agency hub (Task 12)
+--
+-- Builds on the schema of record (0001): organizations, org_members (org_role enum:
+-- owner | designer | viewer), projects.org_id and subscriptions already exist there.
+-- This migration is additive only.
+--
+-- Note: an earlier draft of this file created a second "organisations" table and
+-- policies on a projects.user_id column; it was never applied anywhere and is replaced.
 
--- organisations
-create table if not exists organisations (
-  id         uuid primary key default gen_random_uuid(),
-  name       text not null,
-  owner_id   uuid references auth.users(id) not null,
-  plan       text not null default 'free' check (plan in ('free', 'starter', 'pro', 'agency')),
-  created_at timestamptz default now()
-);
+-- ---------------------------------------------------------------------------
+-- Organisations: plan is mirrored from the owner's active subscription by the webhook
+-- ---------------------------------------------------------------------------
+alter table organizations alter column plan set default 'free';
+alter table organizations drop constraint if exists organizations_plan_check;
+alter table organizations
+  add constraint organizations_plan_check check (plan in ('free', 'starter', 'pro', 'agency'));
 
--- org_members
-create table if not exists org_members (
-  id          uuid primary key default gen_random_uuid(),
-  org_id      uuid references organisations(id) on delete cascade not null,
-  user_id     uuid references auth.users(id) on delete cascade not null,
-  role        text not null default 'viewer' check (role in ('owner', 'editor', 'viewer')),
-  invited_at  timestamptz default now(),
-  accepted_at timestamptz,
-  unique (org_id, user_id)
-);
+alter table org_members
+  add column if not exists invited_at timestamptz not null default now();
 
--- Add org_id to projects
-alter table projects
-  add column if not exists org_id uuid references organisations(id) on delete set null;
-
-create index if not exists projects_org_id_idx on projects (org_id);
-
--- Extend subscriptions table with new columns (additive)
+-- ---------------------------------------------------------------------------
+-- Subscriptions: gateway reference, billing period, market
+-- ---------------------------------------------------------------------------
 alter table subscriptions
-  add column if not exists org_id           uuid references organisations(id) on delete cascade,
-  add column if not exists payment_gateway  text,
+  add column if not exists payment_gateway     text,
   add column if not exists payment_gateway_ref text,
-  add column if not exists market_id        text,
-  add column if not exists updated_at       timestamptz default now();
+  add column if not exists market_id           text,
+  add column if not exists period_start        timestamptz,
+  add column if not exists created_at          timestamptz not null default now(),
+  add column if not exists updated_at          timestamptz not null default now();
 
--- RLS
-alter table organisations enable row level security;
-alter table org_members    enable row level security;
+alter table subscriptions drop constraint if exists subscriptions_status_check;
+alter table subscriptions
+  add constraint subscriptions_status_check
+  check (status in ('active', 'past_due', 'canceled', 'replaced'));
 
-create policy "org members can read org"
-  on organisations for select
-  using (
-    id in (select org_id from org_members where user_id = auth.uid())
-    or owner_id = auth.uid()
-  );
+-- Webhooks upsert on the gateway reference (Stripe subscription id / Razorpay order id).
+alter table subscriptions drop constraint if exists subscriptions_payment_gateway_ref_key;
+alter table subscriptions
+  add constraint subscriptions_payment_gateway_ref_key unique (payment_gateway_ref);
 
-create policy "org owner can modify org"
-  on organisations for all
-  using (owner_id = auth.uid())
-  with check (owner_id = auth.uid());
+create index if not exists subscriptions_owner_status_idx on subscriptions (owner_id, status);
 
-create policy "users can read their own membership"
-  on org_members for select
-  using (user_id = auth.uid());
+-- ---------------------------------------------------------------------------
+-- Processed webhook events (idempotency). Service role only: RLS on, no policies.
+-- ---------------------------------------------------------------------------
+create table if not exists billing_events (
+  event_id    text primary key,
+  provider    text not null check (provider in ('stripe', 'razorpay')),
+  action      text not null,
+  received_at timestamptz not null default now()
+);
+alter table billing_events enable row level security;
 
-create policy "org owner can manage members"
-  on org_members for all
-  using (
-    org_id in (select id from organisations where owner_id = auth.uid())
-  );
+-- ---------------------------------------------------------------------------
+-- Member invites: resolve an email to an auth user id. Service role only.
+-- ---------------------------------------------------------------------------
+create or replace function get_user_id_by_email(p_email text)
+returns uuid
+language sql
+security definer
+set search_path = ''
+as $$
+  select id from auth.users where lower(email) = lower(p_email) limit 1;
+$$;
 
--- Extended project RLS for org members
-create policy "org members can view org projects"
-  on projects for select
-  using (
-    user_id = auth.uid()
-    or (
-      org_id is not null
-      and org_id in (select org_id from org_members where user_id = auth.uid())
-    )
-  );
+revoke all on function get_user_id_by_email(text) from public, anon, authenticated;
+grant execute on function get_user_id_by_email(text) to service_role;

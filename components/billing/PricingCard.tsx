@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { PLANS, type PlanId } from "@/lib/providers/payment";
+import { PAID_PLAN_IDS, PLAN_DEFINITIONS, formatPrice, getPlanPrice, type PaidPlanId as PlanId } from "@/lib/billing/plans";
 import type { MarketId } from "@/types";
 
 interface Props {
@@ -24,26 +24,30 @@ export function PricingCards({ marketId, currentPlan }: Props) {
       const res = await fetch("/api/billing/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planId, marketId }),
+        body: JSON.stringify({ plan_id: planId, market: marketId }),
       });
       const json = await res.json();
-      if (!res.ok) { setError(json.error ?? "Checkout failed."); return; }
+      if (!res.ok) {
+        setError(json.error?.message ?? "Checkout failed.");
+        return;
+      }
 
-      if (json.provider === "stripe" && json.checkoutUrl) {
-        window.location.href = json.checkoutUrl;
-      } else if (json.provider === "razorpay" && json.razorpayOrder) {
-        // Load Razorpay Checkout.js dynamically
+      if (json.provider === "stripe" && json.checkout_url) {
+        window.location.href = json.checkout_url;
+      } else if (json.provider === "razorpay" && json.razorpay_order) {
         await loadRazorpay();
-        const order = json.razorpayOrder;
+        const order = json.razorpay_order as { key_id: string; amount: number; currency: string; order_id: string; plan_id: string };
         const rzp = new (window as unknown as { Razorpay: new (opts: object) => { open: () => void } }).Razorpay({
-          key: order.keyId,
+          key: order.key_id,
           amount: order.amount,
           currency: order.currency,
-          order_id: order.orderId,
-          prefill: order.prefill,
+          order_id: order.order_id,
+          name: "Interior Design",
+          description: `${PLAN_DEFINITIONS[planId].name} plan — 1 month`,
           theme: { color: "#4F46E5" },
+          // The plan is activated by the signed order.paid webhook, not by this client callback.
           handler: () => {
-            window.location.href = `/billing/success?plan=${order.planId}`;
+            window.location.href = `/billing/success?plan=${order.plan_id}`;
           },
         });
         rzp.open();
@@ -63,10 +67,8 @@ export function PricingCards({ marketId, currentPlan }: Props) {
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-3">
-        {(Object.values(PLANS) as (typeof PLANS)[PlanId][]).map((plan) => {
-          const price = isIN
-            ? `₹${(plan.priceINR / 100).toLocaleString("en-IN")}/mo`
-            : `$${(plan.priceUSD / 100).toFixed(0)}/mo`;
+        {PAID_PLAN_IDS.map((id) => ({ ...PLAN_DEFINITIONS[id], id })).map((plan) => {
+          const price = `${formatPrice(getPlanPrice(plan.id, marketId))}/mo`;
           const isCurrent = currentPlan === plan.id;
           const isPopular = plan.id === "pro";
 
@@ -131,11 +133,12 @@ export function PricingCards({ marketId, currentPlan }: Props) {
 }
 
 function loadRazorpay(): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if ((window as Window & { Razorpay?: unknown }).Razorpay) { resolve(); return; }
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Could not load Razorpay Checkout."));
     document.body.appendChild(script);
   });
 }

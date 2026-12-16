@@ -1,59 +1,50 @@
-import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { getPaymentProvider } from "@/lib/providers/payment";
-import type { MarketId } from "@/types";
+import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase-admin';
+import { getWebhookProvider, WebhookSignatureError, ProviderConfigError } from '@/lib/providers/payment';
+import { applyWebhookResult } from '@/lib/billing/subscriptions';
 
-export const runtime = "nodejs";
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 // POST /api/billing/webhook
-// Stripe sends X-Stripe-Signature; Razorpay sends X-Razorpay-Signature.
-// Determine provider from which header is present, then process.
+// Public endpoint (exempted from auth in middleware). Trust comes only from the gateway signature:
+// Stripe sends Stripe-Signature, Razorpay sends X-Razorpay-Signature. Nothing is read from the
+// body until the signature over the raw bytes has been verified.
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
 
-  const stripeSignature = req.headers.get("stripe-signature");
-  const razorpaySignature = req.headers.get("x-razorpay-signature");
-
-  if (!stripeSignature && !razorpaySignature) {
-    return NextResponse.json({ error: "Missing signature header" }, { status: 400 });
+  const match = getWebhookProvider(req.headers);
+  if (!match) {
+    return NextResponse.json({ error: { code: 'bad_request', message: 'Missing signature header.' } }, { status: 400 });
   }
+  const { provider, signature } = match;
 
-  const marketId: MarketId = razorpaySignature ? "IN" : "US";
-  const signature = (stripeSignature ?? razorpaySignature)!;
-  const provider = getPaymentProvider(marketId);
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('[billing/webhook] SUPABASE_SERVICE_ROLE_KEY is not set');
+    return NextResponse.json({ error: { code: 'server_error', message: 'Billing is not configured.' } }, { status: 500 });
+  }
 
   let result;
   try {
-    result = await provider.handleWebhook(rawBody, signature);
+    result = await provider.handleWebhook(rawBody, signature, req.headers.get('x-razorpay-event-id'));
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Webhook processing failed";
-    console.error("[billing/webhook]", message);
-    return NextResponse.json({ error: message }, { status: 400 });
+    if (err instanceof WebhookSignatureError) {
+      return NextResponse.json({ error: { code: 'invalid_signature', message: 'Invalid signature.' } }, { status: 400 });
+    }
+    if (err instanceof ProviderConfigError) {
+      console.error('[billing/webhook]', err.message);
+      return NextResponse.json({ error: { code: 'server_error', message: 'Billing is not configured.' } }, { status: 500 });
+    }
+    return NextResponse.json({ error: { code: 'bad_request', message: 'Malformed event.' } }, { status: 400 });
   }
 
-  // Upsert subscription record (service role bypasses RLS)
-  const supabase = createSupabaseServerClient();
-
-  await supabase.from("subscriptions").upsert(
-    {
-      user_id: result.userId || null,
-      plan: result.planId,
-      status: result.status,
-      renewal_date: result.renewalDate,
-      payment_gateway: provider.name,
-      payment_gateway_ref: result.paymentRef,
-      market_id: marketId,
-    },
-    { onConflict: "payment_gateway_ref" }
-  );
-
-  // Mirror plan onto the users row for fast reads in quota check
-  if (result.userId) {
-    await supabase
-      .from("users")
-      .update({ plan: result.status === "active" ? result.planId : "free" })
-      .eq("id", result.userId);
+  try {
+    const marketCode = provider.name === 'razorpay' ? 'IN' : 'US';
+    const outcome = await applyWebhookResult(supabaseAdmin, provider.name, result, marketCode);
+    return NextResponse.json({ received: true, outcome });
+  } catch (err) {
+    // 500 makes the gateway retry later; the event id is only logged after a successful apply.
+    console.error('[billing/webhook]', err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: { code: 'server_error', message: 'Could not apply event.' } }, { status: 500 });
   }
-
-  return NextResponse.json({ received: true });
 }
